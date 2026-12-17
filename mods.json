@@ -1,7 +1,1 @@
-{
-  "minecraft": "1.21.1",
-  "loader": "neoforge",
-  "mods": [
-    { "name": "Better Days", "modrinth": "betterdays" }
-  ]
-}
+{ "minecraft": "1.21.1", "loader": "neoforge", "mods": [] }

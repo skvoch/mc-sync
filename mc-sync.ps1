@@ -83,6 +83,17 @@ function Resolve-Modrinth($mod, [string]$gameVersion, [string]$loader) {
     }
 }
 
+# Jar, который лежит в самой репе в папке mods/ рядом с mods.json.
+function Resolve-RepoJar($mod, [string]$base) {
+    $url = if ($base -match '^https?://') { "$base/mods/" + [Uri]::EscapeDataString($mod.jar) } else { Join-Path (Join-Path $base 'mods') $mod.jar }
+    return [pscustomobject]@{
+        Name     = if ($mod.name) { $mod.name } else { $mod.jar }
+        FileName = $mod.jar
+        Url      = $url
+        Sha1     = if ($mod.sha1) { $mod.sha1.ToLowerInvariant() } else { $null }
+    }
+}
+
 function Resolve-Direct($mod) {
     $fileName = if ($mod.file) { $mod.file } else { [IO.Path]::GetFileName(([Uri]$mod.url).AbsolutePath) }
     $fileName = [Uri]::UnescapeDataString($fileName)
@@ -114,6 +125,8 @@ if (-not $looksLikeMc -and -not $Force) {
 
 Write-Info "Беру список модов: $ListUrl"
 $list = Get-ModList $ListUrl
+# Корень репы: там же, где mods.json.
+$RepoBase = if ($ListUrl -match '^https?://') { $ListUrl.Substring(0, $ListUrl.LastIndexOf('/')) } else { Split-Path -Parent (Resolve-Path $ListUrl) }
 $gameVersion = $list.minecraft
 $loader      = $list.loader
 Write-Info "Версия игры: $gameVersion, загрузчик: $loader, модов в списке: $(@($list.mods).Count)"
@@ -131,8 +144,9 @@ foreach ($mod in $list.mods) {
             $targets += $t
             foreach ($d in $t.Deps) { $depQueue.Enqueue($d) }
         }
+        elseif ($mod.jar)   { $targets += Resolve-RepoJar $mod $RepoBase }
         elseif ($mod.url)   { $targets += Resolve-Direct $mod }
-        else                { throw "у записи нет ни 'modrinth', ни 'url': $($mod | ConvertTo-Json -Compress)" }
+        else                { throw "у записи нет ни 'jar', ни 'modrinth', ни 'url': $($mod | ConvertTo-Json -Compress)" }
     } catch {
         Write-Err "$($_.Exception.Message)"
         $failed++
@@ -187,7 +201,8 @@ foreach ($t in $targets) {
     }
     $tmp = "$dest.part"
     try {
-        Invoke-WebRequest -Uri $t.Url -OutFile $tmp -UseBasicParsing -Headers @{ 'User-Agent' = $UserAgent }
+        if ($t.Url -notmatch '^https?://') { Copy-Item -LiteralPath $t.Url -Destination $tmp -Force } else {
+        Invoke-WebRequest -Uri $t.Url -OutFile $tmp -UseBasicParsing -Headers @{ 'User-Agent' = $UserAgent } }
         if ($t.Sha1 -and (Get-FileSha1 $tmp) -ne $t.Sha1) {
             throw "контрольная сумма не совпала"
         }
