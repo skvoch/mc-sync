@@ -1,246 +1,259 @@
 ﻿<#
-  mc-sync: качает моды из списка в репозитории и кладёт их в папку mods.
+  mc-sync: синхронизирует дополнительные моды из репозитория skvoch/mc-sync.
 
-  Скрипт лежит в папке Minecraft (.minecraft или папка инстанса) и считает её корнем.
-  Список модов берётся из mods.json в репозитории, поэтому чтобы обновить моды у всех,
-  достаточно поменять mods.json на GitHub.
+  Положите этот файл (и mc-sync.bat) в папку инстанса модпака, где лежит папка mods,
+  и запустите mc-sync.bat.
 
-  Свои моды, которые не из списка, скрипт не трогает. Удаляет он только те файлы,
-  которые сам когда-то поставил и которых больше нет в списке.
+  Скрипт показывает статус каждого дополнительного мода (актуален / скачать / обновить / удалить)
+  и предлагает два варианта: обновить или выйти.
+  Свои моды и моды модпака скрипт никогда не трогает.
 
-  Запуск: двойной клик по mc-sync.bat, либо
-    powershell -ExecutionPolicy Bypass -File .\mc-sync.ps1 [-ListUrl <url|путь>] [-DryRun] [-Force]
+  Параметры (для продвинутых):
+    -Yes      обновить без вопроса
+    -ListUrl  взять список из другого места (URL или путь к mods.json)
 #>
 [CmdletBinding()]
 param(
-    # Откуда брать список модов: URL или локальный путь к mods.json.
     [string]$ListUrl = 'https://raw.githubusercontent.com/skvoch/mc-sync/main/mods.json',
-    # Только показать, что будет сделано, ничего не качать и не удалять.
-    [switch]$DryRun,
-    # Не спрашивать подтверждение, если папка не похожа на папку Minecraft.
-    [switch]$Force
+    [switch]$Yes
 )
 
 $ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'   # без этого Invoke-WebRequest в PS 5.1 качает очень медленно
+$ProgressPreference = 'SilentlyContinue'   # иначе Invoke-WebRequest в Windows PowerShell качает очень медленно
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-$UserAgent  = 'mc-sync/1.0 (PowerShell mod downloader)'
-$McDir      = $PSScriptRoot
-$ModsDir    = Join-Path $McDir 'mods'
-$StateFile  = Join-Path $ModsDir '.mc-sync.json'
+$UserAgent = 'mc-sync/2.0'
+$McDir     = $PSScriptRoot
+$ModsDir   = Join-Path $McDir 'mods'
+$StateFile = Join-Path $ModsDir '.mc-sync.json'
 
-function Write-Info($msg) { Write-Host "  $msg" }
-function Write-Ok($msg)   { Write-Host "  + $msg" -ForegroundColor Green }
-function Write-Del($msg)  { Write-Host "  - $msg" -ForegroundColor Yellow }
-function Write-Err($msg)  { Write-Host "  ! $msg" -ForegroundColor Red }
+# ---------------------------------------------------------------------------
+#  Вывод
+# ---------------------------------------------------------------------------
 
-function Get-FileSha1([string]$path) {
-    return (Get-FileHash -Algorithm SHA1 -LiteralPath $path).Hash.ToLowerInvariant()
+function Say([string]$text = '', [string]$color = 'Gray') { Write-Host $text -ForegroundColor $color }
+
+function Wait-Exit([int]$code = 0) {
+    if (-not $Yes) { Say; Read-Host 'Нажмите Enter, чтобы закрыть' | Out-Null }
+    exit $code
 }
 
-function Get-ModList([string]$source) {
+function Fail([string]$text) {
+    Say; Say "ОШИБКА: $text" 'Red'
+    Wait-Exit 1
+}
+
+# Строка статуса: "  [метка]      Имя   подробности"
+function Row([string]$tag, [string]$color, [string]$name, [string]$details = '') {
+    Write-Host ('  {0,-13}' -f "[$tag]") -ForegroundColor $color -NoNewline
+    Write-Host (' {0,-28}' -f $name) -NoNewline
+    Write-Host " $details" -ForegroundColor DarkGray
+}
+
+# ---------------------------------------------------------------------------
+#  Помощники
+# ---------------------------------------------------------------------------
+
+function Get-Sha1([string]$path) {
+    (Get-FileHash -Algorithm SHA1 -LiteralPath $path).Hash.ToLowerInvariant()
+}
+
+# Ключ мода, чтобы узнать старую версию: имя файла до первой версии.
+# betterdays-1.21.1-3.3.6.3-NEOFORGE.jar -> betterdays
+function Get-ModKey([string]$fileName) {
+    $base = [IO.Path]::GetFileNameWithoutExtension($fileName).ToLowerInvariant()
+    $m = [regex]::Match($base, '^(.+?)[-_+]v?\d')
+    if ($m.Success) { return $m.Groups[1].Value } else { return $base }
+}
+
+function Read-Text([string]$source) {
     if ($source -match '^https?://') {
-        # Параметр против кеша raw.githubusercontent.com
         $sep = if ($source.Contains('?')) { '&' } else { '?' }
-        $url = "$source$($sep)t=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())"
+        $url = "$source$($sep)nocache=$([DateTime]::UtcNow.Ticks)"   # против кеша GitHub
         $resp = Invoke-WebRequest -Uri $url -UseBasicParsing -Headers @{ 'User-Agent' = $UserAgent }
-        $text = [Text.Encoding]::UTF8.GetString($resp.RawContentStream.ToArray())
+        return [Text.Encoding]::UTF8.GetString($resp.RawContentStream.ToArray())
+    }
+    return Get-Content -LiteralPath $source -Raw -Encoding UTF8
+}
+
+function Save-File([string]$source, [string]$dest) {
+    if ($source -match '^https?://') {
+        Invoke-WebRequest -Uri $source -OutFile $dest -UseBasicParsing -Headers @{ 'User-Agent' = $UserAgent }
     } else {
-        $text = Get-Content -LiteralPath $source -Raw -Encoding UTF8
-    }
-    return $text | ConvertFrom-Json
-}
-
-# Находит нужную версию мода на Modrinth под версию игры и загрузчик.
-function Resolve-Modrinth($mod, [string]$gameVersion, [string]$loader) {
-    $slug = $mod.modrinth
-    $gv   = [Uri]::EscapeDataString("[""$gameVersion""]")
-    $ld   = [Uri]::EscapeDataString("[""$loader""]")
-    $api  = "https://api.modrinth.com/v2/project/$slug/version?game_versions=$gv&loaders=$ld"
-    $versions = @(Invoke-RestMethod -Uri $api -Headers @{ 'User-Agent' = $UserAgent })
-
-    if ($mod.version) {
-        $versions = @($versions | Where-Object { $_.version_number -eq $mod.version -or $_.id -eq $mod.version })
-    }
-    if ($versions.Count -eq 0) {
-        throw "на Modrinth нет версии '$slug' для $loader $gameVersion"
-    }
-    # API отдаёт версии от новых к старым; берём первую подходящую.
-    $v = $versions[0]
-    $file = @($v.files | Where-Object { $_.primary }) | Select-Object -First 1
-    if (-not $file) { $file = $v.files[0] }
-
-    $deps = @($v.dependencies | Where-Object { $_.dependency_type -eq 'required' -and $_.project_id } |
-               ForEach-Object { $_.project_id })
-    return [pscustomobject]@{
-        Name      = $slug
-        ProjectId = $v.project_id
-        FileName  = $file.filename
-        Url       = $file.url
-        Sha1      = $file.hashes.sha1
-        Deps      = $deps
+        Copy-Item -LiteralPath $source -Destination $dest -Force
     }
 }
 
-# Jar, который лежит в самой репе в папке mods/ рядом с mods.json.
-function Resolve-RepoJar($mod, [string]$base) {
-    $url = if ($base -match '^https?://') { "$base/mods/" + [Uri]::EscapeDataString($mod.jar) } else { Join-Path (Join-Path $base 'mods') $mod.jar }
-    return [pscustomobject]@{
-        Name     = if ($mod.name) { $mod.name } else { $mod.jar }
-        FileName = $mod.jar
-        Url      = $url
-        Sha1     = if ($mod.sha1) { $mod.sha1.ToLowerInvariant() } else { $null }
+# ---------------------------------------------------------------------------
+#  1. Где мы
+# ---------------------------------------------------------------------------
+
+try { Clear-Host } catch {}
+Say '=============================================' 'Cyan'
+Say '   mc-sync: дополнительные моды' 'Cyan'
+Say '=============================================' 'Cyan'
+Say
+Say "  Папка игры: $McDir" 'DarkGray'
+
+$looksLikeMc = (Test-Path (Join-Path $McDir 'options.txt')) -or (Test-Path (Join-Path $McDir 'saves')) -or
+               (Test-Path (Join-Path $McDir 'versions'))    -or (Test-Path $ModsDir)
+if (-not $looksLikeMc) {
+    Fail "скрипт лежит не в папке Minecraft (рядом нет папки mods).`n       Положите mc-sync.ps1 и mc-sync.bat в папку инстанса модпака, туда, где папка mods."
+}
+
+# ---------------------------------------------------------------------------
+#  2. Список модов
+# ---------------------------------------------------------------------------
+
+try {
+    $list = (Read-Text $ListUrl) | ConvertFrom-Json
+} catch {
+    Fail "не удалось скачать список модов. Проверьте интернет.`n       ($($_.Exception.Message))"
+}
+$RepoBase = if ($ListUrl -match '^https?://') { $ListUrl.Substring(0, $ListUrl.LastIndexOf('/')) }
+            else { Split-Path -Parent (Resolve-Path $ListUrl) }
+Say "  Сборка:     Minecraft $($list.minecraft), $($list.loader)" 'DarkGray'
+
+$wanted = @()
+foreach ($m in @($list.mods)) {
+    if ($m.jar) {
+        $file = $m.jar
+        $src  = if ($RepoBase -match '^https?://') { "$RepoBase/mods/" + [Uri]::EscapeDataString($file) }
+                else { Join-Path (Join-Path $RepoBase 'mods') $file }
+    } elseif ($m.url) {
+        $file = if ($m.file) { $m.file } else { [Uri]::UnescapeDataString([IO.Path]::GetFileName(([Uri]$m.url).AbsolutePath)) }
+        $src  = $m.url
+    } else { continue }
+    $wanted += [pscustomobject]@{
+        Name = if ($m.name) { $m.name } else { $file }
+        Key  = Get-ModKey $file
+        File = $file
+        Src  = $src
+        Sha1 = if ($m.sha1) { $m.sha1.ToLowerInvariant() } else { $null }
     }
 }
 
-function Resolve-Direct($mod) {
-    $fileName = if ($mod.file) { $mod.file } else { [IO.Path]::GetFileName(([Uri]$mod.url).AbsolutePath) }
-    $fileName = [Uri]::UnescapeDataString($fileName)
-    $name = if ($mod.name) { $mod.name } else { $fileName }
-    return [pscustomobject]@{
-        Name     = $name
-        FileName = $fileName
-        Url      = $mod.url
-        Sha1     = if ($mod.sha1) { $mod.sha1.ToLowerInvariant() } else { $null }
-    }
-}
-
-# --- Проверка папки --------------------------------------------------------
-
-Write-Host ""
-Write-Host "mc-sync: папка Minecraft = $McDir" -ForegroundColor Cyan
-
-$looksLikeMc = (Test-Path (Join-Path $McDir 'options.txt')) -or
-               (Test-Path (Join-Path $McDir 'saves')) -or
-               (Test-Path (Join-Path $McDir 'versions')) -or
-               (Test-Path $ModsDir)
-if (-not $looksLikeMc -and -not $Force) {
-    Write-Err "Эта папка не похожа на папку Minecraft (нет options.txt, saves, versions или mods)."
-    $answer = Read-Host "  Всё равно продолжить? (y/N)"
-    if ($answer -notmatch '^(y|yes|д|да)$') { Write-Info "Отменено."; exit 1 }
-}
-
-# --- Список модов ----------------------------------------------------------
-
-Write-Info "Беру список модов: $ListUrl"
-$list = Get-ModList $ListUrl
-# Корень репы: там же, где mods.json.
-$RepoBase = if ($ListUrl -match '^https?://') { $ListUrl.Substring(0, $ListUrl.LastIndexOf('/')) } else { Split-Path -Parent (Resolve-Path $ListUrl) }
-$gameVersion = $list.minecraft
-$loader      = $list.loader
-Write-Info "Версия игры: $gameVersion, загрузчик: $loader, модов в списке: $(@($list.mods).Count)"
-Write-Host ""
-
-$targets = @()
-$failed  = 0
-$seenProjects = @{}
-$depQueue = New-Object System.Collections.Queue
-foreach ($mod in $list.mods) {
-    try {
-        if ($mod.modrinth) {
-            $t = Resolve-Modrinth $mod $gameVersion $loader
-            $seenProjects[$t.ProjectId] = $true
-            $targets += $t
-            foreach ($d in $t.Deps) { $depQueue.Enqueue($d) }
-        }
-        elseif ($mod.jar)   { $targets += Resolve-RepoJar $mod $RepoBase }
-        elseif ($mod.url)   { $targets += Resolve-Direct $mod }
-        else                { throw "у записи нет ни 'jar', ни 'modrinth', ни 'url': $($mod | ConvertTo-Json -Compress)" }
-    } catch {
-        Write-Err "$($_.Exception.Message)"
-        $failed++
-    }
-}
-
-# Обязательные зависимости модов с Modrinth (библиотеки) докачиваются сами.
-$depFailed = $false
-while ($depQueue.Count -gt 0) {
-    $id = $depQueue.Dequeue()
-    if ($seenProjects.ContainsKey($id)) { continue }
-    $seenProjects[$id] = $true
-    try {
-        $t = Resolve-Modrinth ([pscustomobject]@{ modrinth = $id }) $gameVersion $loader
-        try { $t.Name = (Invoke-RestMethod -Uri "https://api.modrinth.com/v2/project/$id" -Headers @{ 'User-Agent' = $UserAgent }).slug } catch {}
-        Write-Info "зависимость: $($t.Name)"
-        $targets += $t
-        foreach ($d in $t.Deps) { $depQueue.Enqueue($d) }
-    } catch {
-        Write-Err "зависимость ${id}: $($_.Exception.Message)"
-        $failed++; $depFailed = $true
-    }
-}
-
-# --- Состояние прошлых запусков --------------------------------------------
-
-if (-not (Test-Path $ModsDir)) {
-    if (-not $DryRun) { New-Item -ItemType Directory -Path $ModsDir | Out-Null }
-}
-$previous = @()
+# Что скрипт ставил в прошлый раз
+$prev = @()
 if (Test-Path $StateFile) {
-    try { $previous = @((Get-Content -LiteralPath $StateFile -Raw | ConvertFrom-Json).files) } catch { $previous = @() }
+    try {
+        $st = Get-Content -LiteralPath $StateFile -Raw | ConvertFrom-Json
+        if ($st.mods)      { $prev = @($st.mods) }
+        elseif ($st.files) { $prev = @($st.files | ForEach-Object { [pscustomobject]@{ name = $_; file = $_ } }) }
+    } catch { $prev = @() }
 }
 
-# --- Скачивание -------------------------------------------------------------
+# ---------------------------------------------------------------------------
+#  3. Сравнение с папкой mods
+# ---------------------------------------------------------------------------
 
-$installed = @()
-$added = 0; $kept = 0
-foreach ($t in $targets) {
-    $dest = Join-Path $ModsDir $t.FileName
+$plan = @()   # Action: ok | new | update | repair | remove
+foreach ($w in $wanted) {
+    $dest = Join-Path $ModsDir $w.File
     if (Test-Path -LiteralPath $dest) {
-        if (-not $t.Sha1 -or (Get-FileSha1 $dest) -eq $t.Sha1) {
-            Write-Info "= $($t.FileName)"
-            $installed += $t.FileName; $kept++
-            continue
-        }
-    }
-    if ($DryRun) {
-        Write-Ok "$($t.FileName) (будет скачан)"
-        $installed += $t.FileName; $added++
+        $action = if ($w.Sha1 -and (Get-Sha1 $dest) -ne $w.Sha1) { 'repair' } else { 'ok' }
+        $plan += [pscustomobject]@{ Action = $action; Mod = $w; Old = $null }
         continue
     }
-    $tmp = "$dest.part"
+    # Старая версия этого же мода, которую ставил скрипт
+    $old = $prev | Where-Object {
+        $_.file -ne $w.File -and ((Get-ModKey $_.file) -eq $w.Key -or $_.name -eq $w.Name) -and
+        (Test-Path -LiteralPath (Join-Path $ModsDir $_.file))
+    } | Select-Object -First 1
+    if ($old) { $plan += [pscustomobject]@{ Action = 'update'; Mod = $w; Old = $old.file } }
+    else      { $plan += [pscustomobject]@{ Action = 'new';    Mod = $w; Old = $null } }
+}
+
+$keepFiles = @($wanted | ForEach-Object { $_.File }) + @($plan | Where-Object { $_.Old } | ForEach-Object { $_.Old })
+foreach ($p in $prev) {
+    if ($keepFiles -contains $p.file) { continue }
+    if (Test-Path -LiteralPath (Join-Path $ModsDir $p.file)) {
+        $plan += [pscustomobject]@{ Action = 'remove'; Mod = [pscustomobject]@{ Name = $p.name; File = $p.file }; Old = $null }
+    }
+}
+
+# ---------------------------------------------------------------------------
+#  4. Статус
+# ---------------------------------------------------------------------------
+
+Say
+Say 'Статус:' 'Cyan'
+if ($plan.Count -eq 0) { Say '  В списке пока нет модов.' 'DarkGray' }
+foreach ($p in $plan) {
+    switch ($p.Action) {
+        'ok'     { Row 'актуален'   'Green'   $p.Mod.Name }
+        'new'    { Row 'не скачан'  'Yellow'  $p.Mod.Name $p.Mod.File }
+        'update' { Row 'устарел'    'Yellow'  $p.Mod.Name "$($p.Old) -> $($p.Mod.File)" }
+        'repair' { Row 'повреждён'  'Magenta' $p.Mod.Name 'будет скачан заново' }
+        'remove' { Row 'лишний'     'Red'     $p.Mod.Name 'убран из списка, будет удалён' }
+    }
+}
+
+$todo = @($plan | Where-Object { $_.Action -ne 'ok' })
+Say
+if ($todo.Count -eq 0) {
+    Say 'Все моды актуальны.' 'Green'
+    Wait-Exit 0
+}
+Say "Нужно обновить: $($todo.Count)" 'Yellow'
+
+if (-not $Yes) {
+    Say
+    Say '  [1] Обновить'
+    Say '  [0] Выйти'
+    Say
+    do { $a = (Read-Host 'Выберите').Trim() } while ($a -notin '1', '0')
+    if ($a -eq '0') { exit 0 }
+}
+
+# ---------------------------------------------------------------------------
+#  5. Обновление
+# ---------------------------------------------------------------------------
+
+Say
+if (-not (Test-Path $ModsDir)) { New-Item -ItemType Directory -Path $ModsDir | Out-Null }
+
+$errors = 0
+$i = 0
+$installed = @($plan | Where-Object { $_.Action -eq 'ok' } | ForEach-Object { [pscustomobject]@{ name = $_.Mod.Name; file = $_.Mod.File } })
+
+foreach ($p in $todo) {
+    $i++
+    $n = "[$i/$($todo.Count)]"
+    if ($p.Action -eq 'remove') {
+        Remove-Item -LiteralPath (Join-Path $ModsDir $p.Mod.File) -Force
+        Say "  $n $($p.Mod.Name): удалён" 'Red'
+        continue
+    }
+    $w = $p.Mod
+    $dest = Join-Path $ModsDir $w.File
+    $tmp = "$dest.download"
+    Write-Host "  $n $($w.Name): скачиваю... " -NoNewline
     try {
-        if ($t.Url -notmatch '^https?://') { Copy-Item -LiteralPath $t.Url -Destination $tmp -Force } else {
-        Invoke-WebRequest -Uri $t.Url -OutFile $tmp -UseBasicParsing -Headers @{ 'User-Agent' = $UserAgent } }
-        if ($t.Sha1 -and (Get-FileSha1 $tmp) -ne $t.Sha1) {
-            throw "контрольная сумма не совпала"
-        }
+        Save-File $w.Src $tmp
+        if ($w.Sha1 -and (Get-Sha1 $tmp) -ne $w.Sha1) { throw 'файл скачался с ошибкой (не совпала контрольная сумма)' }
         Move-Item -LiteralPath $tmp -Destination $dest -Force
-        Write-Ok $t.FileName
-        $installed += $t.FileName; $added++
+        if ($p.Old) { Remove-Item -LiteralPath (Join-Path $ModsDir $p.Old) -Force -ErrorAction SilentlyContinue }
+        Say 'готово' 'Green'
+        $installed += [pscustomobject]@{ name = $w.Name; file = $w.File }
     } catch {
         if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
-        Write-Err "$($t.Name): не удалось скачать ($($_.Exception.Message))"
-        $failed++
-        # Если старый файл с тем же именем есть, оставляем его и не забываем про него.
-        if (Test-Path -LiteralPath $dest) { $installed += $t.FileName }
+        Say 'ошибка' 'Red'
+        Say "        $($_.Exception.Message)" 'DarkGray'
+        $errors++
+        # старая версия остаётся на месте, продолжаем её помнить
+        $keep = if ($p.Old) { $p.Old } elseif (Test-Path -LiteralPath $dest) { $w.File } else { $null }
+        if ($keep) { $installed += [pscustomobject]@{ name = $w.Name; file = $keep } }
     }
 }
 
-# --- Удаление того, что убрали из списка ------------------------------------
+[pscustomobject]@{ mods = @($installed); updated = (Get-Date).ToString('s') } |
+    ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $StateFile -Encoding UTF8
 
-$removed = 0
-# Если какой-то мод не удалось найти в списке, не удаляем ничего: иначе сетевой сбой снесёт рабочие моды.
-if ($depFailed -or ($failed -gt 0 -and $targets.Count -lt @($list.mods).Count)) {
-    Write-Info "Были ошибки при разборе списка, старые моды не удаляю."
-    $previous = @()
+Say
+if ($errors -eq 0) {
+    Say 'Готово! Можно запускать игру.' 'Green'
+    Wait-Exit 0
 }
-foreach ($old in $previous) {
-    if ($installed -contains $old) { continue }
-    $path = Join-Path $ModsDir $old
-    if (Test-Path -LiteralPath $path) {
-        if (-not $DryRun) { Remove-Item -LiteralPath $path -Force }
-        Write-Del "$old$(if ($DryRun) { ' (будет удалён)' })"
-        $removed++
-    }
-}
-
-if (-not $DryRun) {
-    [pscustomobject]@{ files = @($installed); updated = (Get-Date).ToString('s') } |
-        ConvertTo-Json | Set-Content -LiteralPath $StateFile -Encoding UTF8
-}
-
-Write-Host ""
-Write-Host ("Готово: скачано {0}, без изменений {1}, удалено {2}, ошибок {3}" -f $added, $kept, $removed, $failed) -ForegroundColor Cyan
-if ($failed -gt 0) { exit 2 }
+Say "Не удалось скачать: $errors. Проверьте интернет и запустите ещё раз." 'Red'
+Wait-Exit 2
