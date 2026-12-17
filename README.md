@@ -2,6 +2,8 @@
 
 Список дополнительных модов для Minecraft и PowerShell-скрипт, который их скачивает и кладёт в папку `mods`.
 
+Моды ставятся поверх модпака [Peaceful Valley](https://www.curseforge.com/minecraft/modpacks/peaceful-valley-a-wonderful-cozy-experience) (NeoForge, Minecraft 1.21.1). Скрипт кладётся в папку инстанса этого пака.
+
 ## Как пользоваться
 
 1. Скачать `mc-sync.ps1` и `mc-sync.bat` (Code → Download ZIP или по одному файлу через Raw).
