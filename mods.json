@@ -1,0 +1,10 @@
+{
+  "minecraft": "1.21.1",
+  "loader": "fabric",
+  "mods": [
+    { "modrinth": "fabric-api" },
+    { "modrinth": "sodium" },
+    { "modrinth": "lithium" },
+    { "modrinth": "modmenu" }
+  ]
+}
