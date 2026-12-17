@@ -1,10 +1,7 @@
 {
-  "minecraft": "1.21.1",
-  "loader": "fabric",
+  "minecraft": "26.3",
+  "loader": "neoforge",
   "mods": [
-    { "modrinth": "fabric-api" },
-    { "modrinth": "sodium" },
-    { "modrinth": "lithium" },
-    { "modrinth": "modmenu" }
+    { "name": "Better Days", "modrinth": "betterdays" }
   ]
 }

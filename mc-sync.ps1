@@ -14,7 +14,7 @@
 [CmdletBinding()]
 param(
     # Откуда брать список модов: URL или локальный путь к mods.json.
-    [string]$ListUrl = 'https://raw.githubusercontent.com/__OWNER__/mc-sync/main/mods.json',
+    [string]$ListUrl = 'https://raw.githubusercontent.com/skvoch/mc-sync/main/mods.json',
     # Только показать, что будет сделано, ничего не качать и не удалять.
     [switch]$DryRun,
     # Не спрашивать подтверждение, если папка не похожа на папку Minecraft.
@@ -71,11 +71,15 @@ function Resolve-Modrinth($mod, [string]$gameVersion, [string]$loader) {
     $file = @($v.files | Where-Object { $_.primary }) | Select-Object -First 1
     if (-not $file) { $file = $v.files[0] }
 
+    $deps = @($v.dependencies | Where-Object { $_.dependency_type -eq 'required' -and $_.project_id } |
+               ForEach-Object { $_.project_id })
     return [pscustomobject]@{
-        Name     = $slug
-        FileName = $file.filename
-        Url      = $file.url
-        Sha1     = $file.hashes.sha1
+        Name      = $slug
+        ProjectId = $v.project_id
+        FileName  = $file.filename
+        Url       = $file.url
+        Sha1      = $file.hashes.sha1
+        Deps      = $deps
     }
 }
 
@@ -117,14 +121,39 @@ Write-Host ""
 
 $targets = @()
 $failed  = 0
+$seenProjects = @{}
+$depQueue = New-Object System.Collections.Queue
 foreach ($mod in $list.mods) {
     try {
-        if ($mod.modrinth)  { $targets += Resolve-Modrinth $mod $gameVersion $loader }
+        if ($mod.modrinth) {
+            $t = Resolve-Modrinth $mod $gameVersion $loader
+            $seenProjects[$t.ProjectId] = $true
+            $targets += $t
+            foreach ($d in $t.Deps) { $depQueue.Enqueue($d) }
+        }
         elseif ($mod.url)   { $targets += Resolve-Direct $mod }
         else                { throw "у записи нет ни 'modrinth', ни 'url': $($mod | ConvertTo-Json -Compress)" }
     } catch {
         Write-Err "$($_.Exception.Message)"
         $failed++
+    }
+}
+
+# Обязательные зависимости модов с Modrinth (библиотеки) докачиваются сами.
+$depFailed = $false
+while ($depQueue.Count -gt 0) {
+    $id = $depQueue.Dequeue()
+    if ($seenProjects.ContainsKey($id)) { continue }
+    $seenProjects[$id] = $true
+    try {
+        $t = Resolve-Modrinth ([pscustomobject]@{ modrinth = $id }) $gameVersion $loader
+        try { $t.Name = (Invoke-RestMethod -Uri "https://api.modrinth.com/v2/project/$id" -Headers @{ 'User-Agent' = $UserAgent }).slug } catch {}
+        Write-Info "зависимость: $($t.Name)"
+        $targets += $t
+        foreach ($d in $t.Deps) { $depQueue.Enqueue($d) }
+    } catch {
+        Write-Err "зависимость ${id}: $($_.Exception.Message)"
+        $failed++; $depFailed = $true
     }
 }
 
@@ -178,7 +207,7 @@ foreach ($t in $targets) {
 
 $removed = 0
 # Если какой-то мод не удалось найти в списке, не удаляем ничего: иначе сетевой сбой снесёт рабочие моды.
-if ($failed -gt 0 -and $targets.Count -lt @($list.mods).Count) {
+if ($depFailed -or ($failed -gt 0 -and $targets.Count -lt @($list.mods).Count)) {
     Write-Info "Были ошибки при разборе списка, старые моды не удаляю."
     $previous = @()
 }
