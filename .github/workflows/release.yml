@@ -1,0 +1,65 @@
+name: Release
+
+# На каждый пуш в main создаётся релиз: первый 1.0.0, дальше 1.0.1, 1.0.2 и т.д.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Next version
+        id: v
+        run: |
+          last=$(git tag -l '[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+          if [ -z "$last" ]; then
+            next=1.0.0
+          else
+            IFS=. read -r major minor patch <<< "$last"
+            next="$major.$minor.$((patch + 1))"
+          fi
+          echo "last=$last" >> "$GITHUB_OUTPUT"
+          echo "version=$next" >> "$GITHUB_OUTPUT"
+          echo "Версия: $next (предыдущая: ${last:-нет})"
+
+      - name: Release notes
+        run: |
+          {
+            echo "## Изменения"
+            if [ -n "${{ steps.v.outputs.last }}" ]; then
+              git log "${{ steps.v.outputs.last }}..HEAD" --no-merges --format='- %s'
+            else
+              git log --no-merges --format='- %s'
+            fi
+            echo
+            echo "## Моды ($(jq -r '"Minecraft \(.minecraft), \(.loader)"' mods.json))"
+            jq -r '.mods[] | "- \(.name // .jar // .url)" + (if .jar then " (`\(.jar)`)" else "" end)' mods.json
+            echo
+            echo "## Установка"
+            echo "Скачайте \`mc-sync.zip\`, распакуйте \`mc-sync.ps1\` и \`mc-sync.bat\` в папку инстанса модпака (где лежит папка \`mods\`) и запустите \`mc-sync.bat\`."
+          } > notes.md
+          cat notes.md
+
+      - name: Package
+        run: zip -j mc-sync.zip mc-sync.ps1 mc-sync.bat
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.v.outputs.version }}" mc-sync.zip \
+            --target "${{ github.sha }}" \
+            --title "${{ steps.v.outputs.version }}" \
+            --notes-file notes.md
