@@ -48,12 +48,12 @@ jobs:
             jq -r '.mods[] | "- \(.name // .jar // .url)" + (if .jar then " (`\(.jar)`)" else "" end)' mods.json
             echo
             echo "## Установка"
-            echo "Скачайте \`mc-sync.zip\` ниже, распакуйте в папку модпака (CurseForge: правый клик по сборке → Open Folder, рядом с папкой \`mods\`) и запустите \`run.bat\`. Подробнее в файле \`README.txt\` внутри архива."
+            echo "Скачайте \`mc-sync.zip\` ниже, распакуйте в папку модпака (CurseForge: правый клик по сборке → Open Folder) так, чтобы \`run.bat\` и \`mc-sync-data\` лежали рядом с папкой \`mods\`, и запустите \`run.bat\`. Подробнее в файле \`mc-sync-data/README.txt\` внутри архива."
           } > notes.md
           cat notes.md
 
       - name: Package
-        run: zip -j mc-sync.zip run.bat mc-sync.ps1 README.txt
+        run: zip -r mc-sync.zip run.bat mc-sync-data
 
       - name: Create release
         env:

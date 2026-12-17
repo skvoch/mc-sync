@@ -1,8 +1,8 @@
 ﻿<#
   mc-sync: синхронизирует дополнительные моды из репозитория skvoch/mc-sync.
 
-  Положите этот файл (и run.bat) в папку инстанса модпака, где лежит папка mods,
-  и запустите run.bat.
+  Положите run.bat и папку mc-sync-data в папку модпака (рядом с папкой mods)
+  и запустите run.bat. Этот скрипт лежит в mc-sync-data, папкой игры считается папка уровнем выше.
 
   Скрипт показывает статус каждого дополнительного мода (актуален / скачать / обновить / удалить)
   и предлагает два варианта: обновить или выйти.
@@ -23,9 +23,10 @@ $ProgressPreference = 'SilentlyContinue'   # иначе Invoke-WebRequest в Win
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $UserAgent = 'mc-sync/2.0'
-$McDir     = $PSScriptRoot
+$McDir     = Split-Path -Parent $PSScriptRoot          # папка модпака: там, где run.bat
 $ModsDir   = Join-Path $McDir 'mods'
-$StateFile = Join-Path $ModsDir '.mc-sync.json'
+$StateFile = Join-Path $PSScriptRoot 'state.json'       # что скрипт ставил сам
+$OldState  = Join-Path $ModsDir '.mc-sync.json'         # старое место (до 1.0.2)
 
 # ---------------------------------------------------------------------------
 #  Вывод
@@ -98,7 +99,7 @@ Say "  Папка игры: $McDir" 'DarkGray'
 $looksLikeMc = (Test-Path (Join-Path $McDir 'options.txt')) -or (Test-Path (Join-Path $McDir 'saves')) -or
                (Test-Path (Join-Path $McDir 'versions'))    -or (Test-Path $ModsDir)
 if (-not $looksLikeMc) {
-    Fail "скрипт лежит не в папке Minecraft (рядом нет папки mods).`n       Положите mc-sync.ps1 и run.bat в папку инстанса модпака, туда, где папка mods."
+    Fail "run.bat и папка mc-sync-data лежат не в папке модпака (рядом нет папки mods).`n       Скопируйте их в папку модпака, туда, где лежит папка mods."
 }
 
 # ---------------------------------------------------------------------------
@@ -135,9 +136,10 @@ foreach ($m in @($list.mods)) {
 
 # Что скрипт ставил в прошлый раз
 $prev = @()
-if (Test-Path $StateFile) {
+$stateSrc = if (Test-Path $StateFile) { $StateFile } elseif (Test-Path $OldState) { $OldState } else { $null }
+if ($stateSrc) {
     try {
-        $st = Get-Content -LiteralPath $StateFile -Raw | ConvertFrom-Json
+        $st = Get-Content -LiteralPath $stateSrc -Raw | ConvertFrom-Json
         if ($st.mods)      { $prev = @($st.mods) }
         elseif ($st.files) { $prev = @($st.files | ForEach-Object { [pscustomobject]@{ name = $_; file = $_ } }) }
     } catch { $prev = @() }
@@ -249,6 +251,7 @@ foreach ($p in $todo) {
 
 [pscustomobject]@{ mods = @($installed); updated = (Get-Date).ToString('s') } |
     ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $StateFile -Encoding UTF8
+if (Test-Path $OldState) { Remove-Item -LiteralPath $OldState -Force }
 
 Say
 if ($errors -eq 0) {
