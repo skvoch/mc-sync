@@ -1,1 +1,11 @@
-{ "minecraft": "1.21.1", "loader": "neoforge", "mods": [] }
+{
+  "minecraft": "1.21.1",
+  "loader": "neoforge",
+  "mods": [
+    {
+      "name": "Better Days",
+      "jar": "betterdays-1.21.1-3.3.6.3-NEOFORGE.jar",
+      "sha1": "0beeb796055f8abdebb9304fe26b655068a52a9c"
+    }
+  ]
+}
