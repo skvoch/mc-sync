@@ -6,6 +6,11 @@
       "name": "Better Days",
       "jar": "betterdays-1.21.1-3.3.6.3-NEOFORGE.jar",
       "sha1": "0beeb796055f8abdebb9304fe26b655068a52a9c"
+    },
+    {
+      "name": "Chunky Tweaks",
+      "jar": "chunkytweaks-2.3.1.jar",
+      "sha1": "dea216d277e99fcc3470988fdaaa2896c0fc4162"
     }
   ]
 }
