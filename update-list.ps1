@@ -14,5 +14,6 @@ $mods = foreach ($j in $jars) {
     [pscustomobject]$e
 }
 $out = [ordered]@{ minecraft = $list.minecraft; loader = $list.loader; mods = @($mods) }
+if ($list.disable) { $out.disable = @($list.disable) }
 ($out | ConvertTo-Json -Depth 5) + "`n" | Set-Content -LiteralPath $listPath -Encoding UTF8 -NoNewline
 Write-Host "mods.json: $(@($mods).Count) jar"

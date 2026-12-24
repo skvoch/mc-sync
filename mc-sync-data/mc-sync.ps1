@@ -6,7 +6,8 @@
 
   Скрипт показывает статус каждого дополнительного мода (актуален / скачать / обновить / удалить)
   и предлагает два варианта: обновить или выйти.
-  Свои моды и моды модпака скрипт никогда не трогает.
+  Свои моды и моды модпака скрипт не трогает. Исключение: моды из раздела disable в mods.json,
+  им он дописывает к имени .disabled (файл остаётся, игра его не загружает).
 
   Параметры (для продвинутых):
     -Yes      обновить без вопроса
@@ -149,7 +150,7 @@ if ($stateSrc) {
 #  3. Сравнение с папкой mods
 # ---------------------------------------------------------------------------
 
-$plan = @()   # Action: ok | new | update | repair | remove
+$plan = @()   # Action: ok | new | update | repair | remove | disable
 foreach ($w in $wanted) {
     $dest = Join-Path $ModsDir $w.File
     if (Test-Path -LiteralPath $dest) {
@@ -174,6 +175,16 @@ foreach ($p in $prev) {
     }
 }
 
+# Моды, которые надо отключить, кто бы их ни поставил
+$jars = @(Get-ChildItem -Path $ModsDir -Filter *.jar -File -ErrorAction SilentlyContinue)
+foreach ($d in @($list.disable | Where-Object { $_.file })) {
+    foreach ($j in $jars) {
+        if ($j.Name -notlike $d.file -or @($wanted.File) -contains $j.Name) { continue }
+        $plan = @($plan | Where-Object { $_.Mod.File -ne $j.Name })
+        $plan += [pscustomobject]@{ Action = 'disable'; Mod = [pscustomobject]@{ Name = $d.name; File = $j.Name }; Old = $null }
+    }
+}
+
 # ---------------------------------------------------------------------------
 #  4. Статус
 # ---------------------------------------------------------------------------
@@ -188,6 +199,7 @@ foreach ($p in $plan) {
         'update' { Row 'устарел'    'Yellow'  $p.Mod.Name "$($p.Old) -> $($p.Mod.File)" }
         'repair' { Row 'повреждён'  'Magenta' $p.Mod.Name 'будет скачан заново' }
         'remove' { Row 'лишний'     'Red'     $p.Mod.Name 'убран из списка, будет удалён' }
+        'disable' { Row 'конфликт'  'Red'     $p.Mod.Name "$($p.Mod.File), будет отключён" }
     }
 }
 
@@ -227,6 +239,18 @@ foreach ($p in $todo) {
         Say "  $n $($p.Mod.Name): удалён" 'Red'
         continue
     }
+    if ($p.Action -eq 'disable') {
+        $jar = Join-Path $ModsDir $p.Mod.File
+        try {
+            Move-Item -LiteralPath $jar -Destination "$jar.disabled" -Force
+            Say "  $n $($p.Mod.Name): отключён" 'Yellow'
+        } catch {
+            Say "  $n $($p.Mod.Name): не удалось отключить (закройте игру)" 'Red'
+            Say "        $($_.Exception.Message)" 'DarkGray'
+            $errors++
+        }
+        continue
+    }
     $w = $p.Mod
     $dest = Join-Path $ModsDir $w.File
     $tmp = "$dest.download"
@@ -258,5 +282,5 @@ if ($errors -eq 0) {
     Say 'Готово! Можно запускать игру.' 'Green'
     Wait-Exit 0
 }
-Say "Не удалось скачать: $errors. Проверьте интернет и запустите ещё раз." 'Red'
+Say "Не удалось обновить: $errors. Закройте игру, проверьте интернет и запустите ещё раз." 'Red'
 Wait-Exit 2
