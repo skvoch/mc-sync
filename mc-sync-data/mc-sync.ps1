@@ -10,6 +10,7 @@
   им он дописывает к имени .disabled (файл остаётся, игра его не загружает).
   Шейдеры из раздела shaders скрипт кладёт в shaderpacks. Настройки шейдера и выбор в Iris
   он трогает один раз, при первой установке, и только если выбрана старая версия того же шейдера.
+  Настройки модов из раздела configs скрипт тоже записывает один раз, дальше их меняет игрок.
 
   Параметры (для продвинутых):
     -Yes      обновить без вопроса
@@ -109,6 +110,16 @@ function Set-IrisPack([string]$file) {
     [IO.File]::WriteAllLines($IrisFile, [string[]]($lines + "shaderPack=$file"), $Latin1)
 }
 
+# Меняет в json-файле настроек только указанные значения, остальные оставляет
+function Set-JsonValues([string]$path, $values) {
+    $cfg = $null
+    if (Test-Path -LiteralPath $path) { $cfg = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json }
+    else { New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force | Out-Null }
+    if (-not $cfg) { $cfg = [pscustomobject]@{} }
+    foreach ($v in $values.PSObject.Properties) { $cfg | Add-Member -NotePropertyName $v.Name -NotePropertyValue $v.Value -Force }
+    [IO.File]::WriteAllText($path, ($cfg | ConvertTo-Json -Depth 20))   # UTF-8 без BOM
+}
+
 # ---------------------------------------------------------------------------
 #  1. Где мы
 # ---------------------------------------------------------------------------
@@ -161,11 +172,13 @@ foreach ($m in @($list.mods)) {
 # Что скрипт ставил в прошлый раз
 $prev = @()
 $shadersDone = @()   # шейдеры, которые скрипт уже настроил: второй раз настройки не трогаем
+$configsDone = @()   # то же для настроек модов
 $stateSrc = if (Test-Path $StateFile) { $StateFile } elseif (Test-Path $OldState) { $OldState } else { $null }
 if ($stateSrc) {
     try {
         $st = Get-Content -LiteralPath $stateSrc -Raw | ConvertFrom-Json
         if ($st.shaders)   { $shadersDone = @($st.shaders) }
+        if ($st.configs)   { $configsDone = @($st.configs) }
         if ($st.mods)      { $prev = @($st.mods) }
         elseif ($st.files) { $prev = @($st.files | ForEach-Object { [pscustomobject]@{ name = $_; file = $_ } }) }
     } catch { $prev = @() }
@@ -223,6 +236,9 @@ foreach ($sh in @($list.shaders | Where-Object { $_.file -and $_.url })) {
 }
 $shaderTodo = @($shaders | Where-Object { $_.Download -or $_.Setup -or $_.Select })
 
+# Настройки модов, которые ещё не записывали
+$configs = @($list.configs | Where-Object { $_.file -and $_.values -and $configsDone -notcontains $_.file })
+
 # ---------------------------------------------------------------------------
 #  4. Статус
 # ---------------------------------------------------------------------------
@@ -248,8 +264,10 @@ foreach ($x in $shaders) {
     if ($x.Select -and $x.Pack)      { Say "                 будет выбран вместо $($x.Pack)" 'DarkGray' }
 }
 
+foreach ($c in $configs) { Row 'настроить' 'Yellow' $c.name $c.file }
+
 $todo = @($plan | Where-Object { $_.Action -ne 'ok' })
-$total = $todo.Count + $shaderTodo.Count
+$total = $todo.Count + $shaderTodo.Count + $configs.Count
 Say
 if ($total -eq 0) {
     Say 'Все моды актуальны.' 'Green'
@@ -345,7 +363,21 @@ foreach ($x in $shaderTodo) {
     }
 }
 
-[pscustomobject]@{ mods = @($installed); shaders = @($shadersDone | Select-Object -Unique); updated = (Get-Date).ToString('s') } |
+foreach ($c in $configs) {
+    $i++
+    Write-Host "  [$i/$total] $($c.name): " -NoNewline
+    try {
+        Set-JsonValues (Join-Path $McDir $c.file) $c.values
+        $configsDone += $c.file
+        Say 'готово' 'Green'
+    } catch {
+        Say 'ошибка' 'Red'
+        Say "        $($_.Exception.Message)" 'DarkGray'
+        $errors++
+    }
+}
+
+[pscustomobject]@{ mods = @($installed); shaders = @($shadersDone | Select-Object -Unique); configs = @($configsDone); updated = (Get-Date).ToString('s') } |
     ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $StateFile -Encoding UTF8
 if (Test-Path $OldState) { Remove-Item -LiteralPath $OldState -Force }
 

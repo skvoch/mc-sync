@@ -98,5 +98,15 @@
         "SHADOW_SSRT": "false"
       }
     }
+  ],
+  "configs": [
+    {
+      "name": "Дальность Voxy: 272 чанка",
+      "file": "config/voxy-config.json",
+      "values": {
+        "section_render_distance": 8.5,
+        "use_environmental_fog": false
+      }
+    }
   ]
 }
