@@ -13,7 +13,9 @@ $mods = foreach ($j in $jars) {
     $e.sha1 = (Get-FileHash -Algorithm SHA1 -LiteralPath $j.FullName).Hash.ToLowerInvariant()
     [pscustomobject]$e
 }
+# Моды по прямой ссылке (url) лежат не в mods/, переносим их как есть
+$mods = @($mods) + @($list.mods | Where-Object { $_.url })
 $out = [ordered]@{ minecraft = $list.minecraft; loader = $list.loader; mods = @($mods) }
 if ($list.disable) { $out.disable = @($list.disable) }
 ($out | ConvertTo-Json -Depth 5) + "`n" | Set-Content -LiteralPath $listPath -Encoding UTF8 -NoNewline
-Write-Host "mods.json: $(@($mods).Count) jar"
+Write-Host "mods.json: $(@($mods).Count) модов"
