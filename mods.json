@@ -8,6 +8,11 @@
       "sha1": "0beeb796055f8abdebb9304fe26b655068a52a9c"
     },
     {
+      "name": "Carry On (нужен и на сервере)",
+      "jar": "carryon-neoforge-1.21.1-2.2.8.jar",
+      "sha1": "8c82ba56cc0341633ecebde9480c69cc48d98ddf"
+    },
+    {
       "name": "Chunky Tweaks",
       "jar": "chunkytweaks-2.3.1.jar",
       "sha1": "dea216d277e99fcc3470988fdaaa2896c0fc4162"
