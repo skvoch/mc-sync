@@ -56,6 +56,11 @@
       "name": "Roxy (клиентский, запускает Voxy на NeoForge)",
       "url": "https://cdn.modrinth.com/data/Ap78bKTp/versions/facgehMC/roxy-1.21.1-NeoForge-0.5.0.jar",
       "sha1": "359d9fbee0cc4e8132d2b7ceb2c4f8e48b37a880"
+    },
+    {
+      "name": "LOD Server Support (дальний ландшафт с сервера для Voxy)",
+      "url": "https://cdn.modrinth.com/data/lKiXKLvv/versions/Fh4joPpD/lod-server-support-neoforge-0.24.1%2B1.21.1.jar",
+      "sha1": "458ec9912a56cbfe2672a50b5994dff4faea1904"
     }
   ],
   "disable": [
