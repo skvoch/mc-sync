@@ -31,12 +31,82 @@
       "name": "Entity Culling (клиентский, нужен для Nowheel)",
       "url": "https://cdn.modrinth.com/data/NNAgCjsB/versions/eieYbWYb/entityculling-neoforge-1.11.3-mc1.21.1.jar",
       "sha1": "f122f84f329793675b2625d51b77f990d7de3579"
+    },
+    {
+      "name": "Entity Model Features (клиентский)",
+      "url": "https://cdn.modrinth.com/data/4I1XuqiY/versions/u8G9bycc/entity_model_features-3.3.17-1.21-neoforge.jar",
+      "sha1": "bbca9976182ba16331d49017c81d98465b229c41"
+    },
+    {
+      "name": "Entity Texture Features (клиентский)",
+      "url": "https://cdn.modrinth.com/data/BVzZfTc1/versions/B3V6gc0V/entity_texture_features-7.2.11-1.21-neoforge.jar",
+      "sha1": "15d53d4f525d06661f62f1070c7b7d9d0b14b63c"
+    },
+    {
+      "name": "Gnetum (клиентский)",
+      "url": "https://cdn.modrinth.com/data/7MoE34WK/versions/3WifnKNy/gnetum-3.3.7.jar",
+      "sha1": "c71f592fc679664d497518ca6cb6762460a2426f"
+    },
+    {
+      "name": "Voxy (клиентский, вместо Distant Horizons)",
+      "url": "https://cdn.modrinth.com/data/fxxUqruK/versions/H3w2nVdU/voxy-0.2.16-beta%2B1.21.11.jar",
+      "sha1": "280a55279e0860d29146d908cd8a0246a12e2537"
+    },
+    {
+      "name": "Roxy (клиентский, запускает Voxy на NeoForge)",
+      "url": "https://cdn.modrinth.com/data/Ap78bKTp/versions/facgehMC/roxy-1.21.1-NeoForge-0.5.0.jar",
+      "sha1": "359d9fbee0cc4e8132d2b7ceb2c4f8e48b37a880"
+    },
+    {
+      "name": "LOD Server Support (дальний ландшафт с сервера для Voxy)",
+      "url": "https://cdn.modrinth.com/data/lKiXKLvv/versions/Fh4joPpD/lod-server-support-neoforge-0.24.1%2B1.21.1.jar",
+      "sha1": "458ec9912a56cbfe2672a50b5994dff4faea1904"
     }
   ],
   "disable": [
     {
       "name": "Optimized Block Entities",
       "file": "obe+*.jar"
+    },
+    {
+      "name": "Distant Horizons",
+      "file": "DistantHorizons*.jar"
+    }
+  ],
+  "shaders": [
+    {
+      "name": "Photon 1.4, профиль Low (шейдер)",
+      "file": "photon_v1.4.zip",
+      "url": "https://cdn.modrinth.com/data/lLqFfGNs/versions/BnGklH5y/photon_v1.4.zip",
+      "sha1": "96c7730f5891a42e39bbf1f0f5a98fa99628a7fe",
+      "replaces": "photon_v*.zip",
+      "options": {
+        "INFO": "0",
+        "shadowMapResolution": "1024",
+        "SHADOW_PCF": "true",
+        "SHADER_AO": "SHADER_AO_SSAO",
+        "SHADOW_COLOR": "false",
+        "SHADOW_VPS": "false",
+        "ENTITY_SHADOWS": "false",
+        "BLOCK_ENTITY_SHADOWS": "false",
+        "ENVIRONMENT_REFLECTIONS": "false",
+        "VL": "false",
+        "AIR_FOG_COLORED_LIGHT_SHAFTS": "false",
+        "WATER_CAUSTICS": "false",
+        "WATER_PARALLAX": "false",
+        "COLORED_LIGHTS": "false",
+        "SHADOW_SSRT": "false"
+      }
+    }
+  ],
+  "configs": [
+    {
+      "name": "Дальность Voxy: 272 чанка",
+      "file": "config/voxy-config.json",
+      "values": {
+        "section_render_distance": 8.5,
+        "use_environmental_fog": false
+      }
     }
   ]
 }

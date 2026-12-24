@@ -8,6 +8,9 @@
   и предлагает два варианта: обновить или выйти.
   Свои моды и моды модпака скрипт не трогает. Исключение: моды из раздела disable в mods.json,
   им он дописывает к имени .disabled (файл остаётся, игра его не загружает).
+  Шейдеры из раздела shaders скрипт кладёт в shaderpacks. Настройки шейдера и выбор в Iris
+  он трогает один раз, при первой установке, и только если выбрана старая версия того же шейдера.
+  Настройки модов из раздела configs скрипт тоже записывает один раз, дальше их меняет игрок.
 
   Параметры (для продвинутых):
     -Yes      обновить без вопроса
@@ -23,9 +26,12 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # иначе Invoke-WebRequest в Windows PowerShell качает очень медленно
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
+$Latin1    = [Text.Encoding]::GetEncoding(28591)        # кодировка файлов .properties
 $UserAgent = 'mc-sync/2.0'
 $McDir     = Split-Path -Parent $PSScriptRoot          # папка модпака: там, где run.bat
 $ModsDir   = Join-Path $McDir 'mods'
+$ShaderDir = Join-Path $McDir 'shaderpacks'
+$IrisFile  = Join-Path $McDir 'config\iris.properties'
 $StateFile = Join-Path $PSScriptRoot 'state.json'       # что скрипт ставил сам
 $OldState  = Join-Path $ModsDir '.mc-sync.json'         # старое место (до 1.0.2)
 
@@ -86,6 +92,34 @@ function Save-File([string]$source, [string]$dest) {
     }
 }
 
+# Какой шейдер выбран в Iris (пустая строка, если никакой)
+function Get-IrisPack {
+    if (-not (Test-Path -LiteralPath $IrisFile)) { return '' }
+    $line = [IO.File]::ReadAllLines($IrisFile, $Latin1) | Where-Object { $_ -like 'shaderPack=*' } | Select-Object -First 1
+    if ($line) { return $line.Substring(11).Trim() } else { return '' }
+}
+
+# Меняет только строку shaderPack, включены шейдеры или нет, решает игрок
+function Set-IrisPack([string]$file) {
+    if (Test-Path -LiteralPath $IrisFile) {
+        $lines = @([IO.File]::ReadAllLines($IrisFile, $Latin1) | Where-Object { $_ -notlike 'shaderPack=*' })
+    } else {
+        New-Item -ItemType Directory -Path (Split-Path -Parent $IrisFile) -Force | Out-Null
+        $lines = @()
+    }
+    [IO.File]::WriteAllLines($IrisFile, [string[]]($lines + "shaderPack=$file"), $Latin1)
+}
+
+# Меняет в json-файле настроек только указанные значения, остальные оставляет
+function Set-JsonValues([string]$path, $values) {
+    $cfg = $null
+    if (Test-Path -LiteralPath $path) { $cfg = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json }
+    else { New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force | Out-Null }
+    if (-not $cfg) { $cfg = [pscustomobject]@{} }
+    foreach ($v in $values.PSObject.Properties) { $cfg | Add-Member -NotePropertyName $v.Name -NotePropertyValue $v.Value -Force }
+    [IO.File]::WriteAllText($path, ($cfg | ConvertTo-Json -Depth 20))   # UTF-8 без BOM
+}
+
 # ---------------------------------------------------------------------------
 #  1. Где мы
 # ---------------------------------------------------------------------------
@@ -137,10 +171,14 @@ foreach ($m in @($list.mods)) {
 
 # Что скрипт ставил в прошлый раз
 $prev = @()
+$shadersDone = @()   # шейдеры, которые скрипт уже настроил: второй раз настройки не трогаем
+$configsDone = @()   # то же для настроек модов
 $stateSrc = if (Test-Path $StateFile) { $StateFile } elseif (Test-Path $OldState) { $OldState } else { $null }
 if ($stateSrc) {
     try {
         $st = Get-Content -LiteralPath $stateSrc -Raw | ConvertFrom-Json
+        if ($st.shaders)   { $shadersDone = @($st.shaders) }
+        if ($st.configs)   { $configsDone = @($st.configs) }
         if ($st.mods)      { $prev = @($st.mods) }
         elseif ($st.files) { $prev = @($st.files | ForEach-Object { [pscustomobject]@{ name = $_; file = $_ } }) }
     } catch { $prev = @() }
@@ -185,6 +223,22 @@ foreach ($d in @($list.disable | Where-Object { $_.file })) {
     }
 }
 
+# Шейдеры: Download — скачать архив, Setup — записать настройки, Select — выбрать в Iris
+$shaders = @()
+foreach ($sh in @($list.shaders | Where-Object { $_.file -and $_.url })) {
+    $zip = Join-Path $ShaderDir $sh.file
+    $download = -not (Test-Path -LiteralPath $zip) -or ($sh.sha1 -and (Get-Sha1 $zip) -ne $sh.sha1.ToLowerInvariant())
+    $first = $shadersDone -notcontains $sh.file
+    $setup = $first -and $sh.options -and -not (Test-Path -LiteralPath "$zip.txt")
+    $pack = Get-IrisPack
+    $select = $first -and $pack -ne $sh.file -and (-not $pack -or ($sh.replaces -and $pack -like $sh.replaces))
+    $shaders += [pscustomobject]@{ Info = $sh; Zip = $zip; Download = $download; Setup = $setup; Select = $select; Pack = $pack }
+}
+$shaderTodo = @($shaders | Where-Object { $_.Download -or $_.Setup -or $_.Select })
+
+# Настройки модов, которые ещё не записывали
+$configs = @($list.configs | Where-Object { $_.file -and $_.values -and $configsDone -notcontains $_.file })
+
 # ---------------------------------------------------------------------------
 #  4. Статус
 # ---------------------------------------------------------------------------
@@ -203,13 +257,23 @@ foreach ($p in $plan) {
     }
 }
 
+foreach ($x in $shaders) {
+    if ($x.Download)                 { Row 'не скачан' 'Yellow' $x.Info.name $x.Info.file }
+    elseif ($x.Setup -or $x.Select)  { Row 'настроить' 'Yellow' $x.Info.name $x.Info.file }
+    else                             { Row 'актуален'  'Green'  $x.Info.name }
+    if ($x.Select -and $x.Pack)      { Say "                 будет выбран вместо $($x.Pack)" 'DarkGray' }
+}
+
+foreach ($c in $configs) { Row 'настроить' 'Yellow' $c.name $c.file }
+
 $todo = @($plan | Where-Object { $_.Action -ne 'ok' })
+$total = $todo.Count + $shaderTodo.Count + $configs.Count
 Say
-if ($todo.Count -eq 0) {
+if ($total -eq 0) {
     Say 'Все моды актуальны.' 'Green'
     Wait-Exit 0
 }
-Say "Нужно обновить: $($todo.Count)" 'Yellow'
+Say "Нужно обновить: $total" 'Yellow'
 
 if (-not $Yes) {
     Say
@@ -233,7 +297,7 @@ $installed = @($plan | Where-Object { $_.Action -eq 'ok' } | ForEach-Object { [p
 
 foreach ($p in $todo) {
     $i++
-    $n = "[$i/$($todo.Count)]"
+    $n = "[$i/$total]"
     if ($p.Action -eq 'remove') {
         Remove-Item -LiteralPath (Join-Path $ModsDir $p.Mod.File) -Force
         Say "  $n $($p.Mod.Name): удалён" 'Red'
@@ -273,7 +337,47 @@ foreach ($p in $todo) {
     }
 }
 
-[pscustomobject]@{ mods = @($installed); updated = (Get-Date).ToString('s') } |
+foreach ($x in $shaderTodo) {
+    $i++
+    $tmp = "$($x.Zip).download"
+    Write-Host "  [$i/$total] $($x.Info.name): " -NoNewline
+    try {
+        if ($x.Download) {
+            if (-not (Test-Path -LiteralPath $ShaderDir)) { New-Item -ItemType Directory -Path $ShaderDir | Out-Null }
+            Save-File $x.Info.url $tmp
+            if ($x.Info.sha1 -and (Get-Sha1 $tmp) -ne $x.Info.sha1) { throw 'файл скачался с ошибкой (не совпала контрольная сумма)' }
+            Move-Item -LiteralPath $tmp -Destination $x.Zip -Force
+        }
+        if ($x.Setup) {
+            $opts = @($x.Info.options.PSObject.Properties | ForEach-Object { "$($_.Name)=$($_.Value)" })
+            [IO.File]::WriteAllLines("$($x.Zip).txt", [string[]]$opts, $Latin1)
+        }
+        if ($x.Select) { Set-IrisPack $x.Info.file }
+        $shadersDone += $x.Info.file
+        Say 'готово' 'Green'
+    } catch {
+        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
+        Say 'ошибка' 'Red'
+        Say "        $($_.Exception.Message)" 'DarkGray'
+        $errors++
+    }
+}
+
+foreach ($c in $configs) {
+    $i++
+    Write-Host "  [$i/$total] $($c.name): " -NoNewline
+    try {
+        Set-JsonValues (Join-Path $McDir $c.file) $c.values
+        $configsDone += $c.file
+        Say 'готово' 'Green'
+    } catch {
+        Say 'ошибка' 'Red'
+        Say "        $($_.Exception.Message)" 'DarkGray'
+        $errors++
+    }
+}
+
+[pscustomobject]@{ mods = @($installed); shaders = @($shadersDone | Select-Object -Unique); configs = @($configsDone); updated = (Get-Date).ToString('s') } |
     ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $StateFile -Encoding UTF8
 if (Test-Path $OldState) { Remove-Item -LiteralPath $OldState -Force }
 
