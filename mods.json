@@ -16,13 +16,24 @@
       "name": "Colorwheel (клиентский)",
       "jar": "colorwheel-neoforge-1.3.3+mc1.21.1.jar",
       "sha1": "e23a8b2ca78420b438d48a945c9e9e5ae4351f65"
+    },
+    {
+      "name": "Create Better FPS (клиентский)",
+      "jar": "createbetterfps-1.21.1-1.1.5.jar",
+      "sha1": "c06111569e30af58d1cec4b4ee4b545f0021172a"
+    },
+    {
+      "name": "Create: Nowheel (клиентский)",
+      "jar": "nowheel-2.1.1+1.21.1neoforge.jar",
+      "sha1": "83c6885a3e980ffbd458e89b6e5bcceb410e6840"
+    },
+    {
+      "name": "Entity Culling (клиентский, нужен для Nowheel)",
+      "url": "https://cdn.modrinth.com/data/NNAgCjsB/versions/8uamSG2K/entityculling-neoforge-1.12.2-mc1.21.1.jar",
+      "sha1": "c99da414f58cf75b97a9e6f0f688a12e3b6ae01b"
     }
   ],
   "disable": [
-    {
-      "name": "Fast Item Frames",
-      "file": "FastItemFrames-*.jar"
-    },
     {
       "name": "Optimized Block Entities",
       "file": "obe+*.jar"
