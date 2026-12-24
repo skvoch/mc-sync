@@ -29,8 +29,8 @@
     },
     {
       "name": "Entity Culling (клиентский, нужен для Nowheel)",
-      "url": "https://cdn.modrinth.com/data/NNAgCjsB/versions/8uamSG2K/entityculling-neoforge-1.12.2-mc1.21.1.jar",
-      "sha1": "c99da414f58cf75b97a9e6f0f688a12e3b6ae01b"
+      "url": "https://cdn.modrinth.com/data/NNAgCjsB/versions/eieYbWYb/entityculling-neoforge-1.11.3-mc1.21.1.jar",
+      "sha1": "f122f84f329793675b2625d51b77f990d7de3579"
     }
   ],
   "disable": [
