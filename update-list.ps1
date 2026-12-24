@@ -17,5 +17,6 @@ $mods = foreach ($j in $jars) {
 $mods = @($mods) + @($list.mods | Where-Object { $_.url })
 $out = [ordered]@{ minecraft = $list.minecraft; loader = $list.loader; mods = @($mods) }
 if ($list.disable) { $out.disable = @($list.disable) }
+if ($list.shaders) { $out.shaders = @($list.shaders) }
 ($out | ConvertTo-Json -Depth 5) + "`n" | Set-Content -LiteralPath $listPath -Encoding UTF8 -NoNewline
 Write-Host "mods.json: $(@($mods).Count) модов"

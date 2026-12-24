@@ -67,5 +67,31 @@
       "name": "Distant Horizons",
       "file": "DistantHorizons*.jar"
     }
+  ],
+  "shaders": [
+    {
+      "name": "Photon 1.4, профиль Low (шейдер)",
+      "file": "photon_v1.4.zip",
+      "url": "https://cdn.modrinth.com/data/lLqFfGNs/versions/BnGklH5y/photon_v1.4.zip",
+      "sha1": "96c7730f5891a42e39bbf1f0f5a98fa99628a7fe",
+      "replaces": "photon_v*.zip",
+      "options": {
+        "INFO": "0",
+        "shadowMapResolution": "1024",
+        "SHADOW_PCF": "true",
+        "SHADER_AO": "SHADER_AO_SSAO",
+        "SHADOW_COLOR": "false",
+        "SHADOW_VPS": "false",
+        "ENTITY_SHADOWS": "false",
+        "BLOCK_ENTITY_SHADOWS": "false",
+        "ENVIRONMENT_REFLECTIONS": "false",
+        "VL": "false",
+        "AIR_FOG_COLORED_LIGHT_SHAFTS": "false",
+        "WATER_CAUSTICS": "false",
+        "WATER_PARALLAX": "false",
+        "COLORED_LIGHTS": "false",
+        "SHADOW_SSRT": "false"
+      }
+    }
   ]
 }
